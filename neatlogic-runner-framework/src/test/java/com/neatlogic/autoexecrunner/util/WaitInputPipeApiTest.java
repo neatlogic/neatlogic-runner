@@ -4,6 +4,7 @@ import com.alibaba.fastjson.JSONObject;
 import com.neatlogic.autoexecrunner.api.job.node.JobPhaseNodeSubmitWaitInputApi;
 import com.neatlogic.autoexecrunner.common.config.Config;
 import com.neatlogic.autoexecrunner.exception.core.ApiRuntimeException;
+import com.neatlogic.autoexecrunner.exception.core.UserMessageException;
 import jnr.constants.platform.OpenFlags;
 import jnr.posix.POSIX;
 import jnr.posix.POSIXFactory;
@@ -14,6 +15,7 @@ import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -57,6 +59,81 @@ class WaitInputPipeApiTest {
             params.put("pipeFile", root.resolve("../other/input.pipe").toString());
             assertThrows(ApiRuntimeException.class, () -> api.myDoService(params));
         } finally {
+            home.set(null, previous);
+            posix.close(reader);
+        }
+    }
+
+    /** 通过工作根和日志节点两层软链接投递 SQL 输入，并验证作业、节点及禁访边界。 */
+    @Test
+    void writesSqlPipeThroughLinkedNode() throws Exception {
+        Path work = Files.createDirectories(root.resolve("systems/data/job")).toRealPath();
+        Path alias = Files.createSymbolicLink(root.resolve("job"), work);
+        Path job = Path.of("179/216/754/809/242/7");
+        Path phase = Path.of("log/执行SQL");
+        Path node = job.resolve(phase).resolve("192.168.0.21-3306-1116636202254337");
+        Path release = Files.createDirectory(root.resolve("release"));
+        Files.createDirectories(work.resolve(node.getParent()));
+        Files.createSymbolicLink(work.resolve(node), release);
+        Path child = Path.of("bsm.root/2+%20.sql.txt.run.pipe");
+        Files.createDirectory(release.resolve(child.getParent()));
+        assertEquals(0, new ProcessBuilder("mkfifo", release.resolve(child).toString()).start().waitFor());
+
+        Field home = Config.class.getDeclaredField("AUTOEXEC_HOME");
+        home.setAccessible(true);
+        Object previous = home.get(null);
+        String forbiddenKey = "file.safe.forbidden.path";
+        String previousForbidden = Config.properties.getProperty(forbiddenKey);
+        POSIX posix = POSIXFactory.getNativePOSIX();
+        int reader = posix.open(release.resolve(child).toString(), OpenFlags.O_RDONLY.intValue() | OpenFlags.O_NONBLOCK.intValue(), 0);
+        assertTrue(reader >= 0);
+        try {
+            home.set(null, alias.toString());
+            Config.properties.remove(forbiddenKey);
+            JSONObject params = new JSONObject();
+            params.put("jobId", 1792167548092427L);
+            params.put("phase", "执行SQL");
+            params.put("execMode", "sqlfile");
+            params.put("ip", "192.168.0.21");
+            params.put("port", 3306);
+            params.put("resourceId", 1116636202254337L);
+            params.put("sqlName", "bsm.root/2+%20.sql");
+            params.put("option", "[user]# 继续");
+            JobPhaseNodeSubmitWaitInputApi api = new JobPhaseNodeSubmitWaitInputApi();
+            Path relative = node.resolve(child);
+            for (Path reported : List.of(alias.resolve(relative), work.resolve(relative), relative)) {
+                params.put("pipeFile", reported.toString());
+                assertNull(api.myDoService(params));
+                byte[] expected = ("[user]# 继续" + System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
+                byte[] actual = new byte[expected.length];
+                assertEquals(expected.length, posix.read(reader, actual, actual.length));
+                assertArrayEquals(expected, actual);
+            }
+
+            // 三种相对禁访基准和发布目录的绝对禁访配置均须生效。
+            for (Path forbidden : List.of(node.resolve(child.getParent()), job.relativize(node), child.getParent(), release)) {
+                Config.properties.setProperty(forbiddenKey, forbidden.toString());
+                assertThrows(UserMessageException.class, () -> api.myDoService(params));
+            }
+            Config.properties.remove(forbiddenKey);
+            params.put("jobId", 43L);
+            assertThrows(UserMessageException.class, () -> api.myDoService(params));
+            params.put("jobId", 1792167548092427L);
+            params.put("resourceId", 10L);
+            assertThrows(UserMessageException.class, () -> api.myDoService(params));
+            params.remove("resourceId");
+            assertThrows(UserMessageException.class, () -> api.myDoService(params));
+            params.put("resourceId", 1116636202254337L);
+            Path outside = Files.createDirectory(root.resolve("outside"));
+            Files.createSymbolicLink(release.resolve("other"), outside);
+            params.put("pipeFile", node.resolve("other/input.pipe").toString());
+            assertThrows(UserMessageException.class, () -> api.myDoService(params));
+        } finally {
+            if (previousForbidden == null) {
+                Config.properties.remove(forbiddenKey);
+            } else {
+                Config.properties.setProperty(forbiddenKey, previousForbidden);
+            }
             home.set(null, previous);
             posix.close(reader);
         }

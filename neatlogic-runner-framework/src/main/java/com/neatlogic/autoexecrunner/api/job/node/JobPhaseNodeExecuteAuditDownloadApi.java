@@ -12,24 +12,19 @@
 package com.neatlogic.autoexecrunner.api.job.node;
 
 import com.alibaba.fastjson.JSONObject;
-import com.neatlogic.autoexecrunner.common.config.Config;
 import com.neatlogic.autoexecrunner.constvalue.ApiParamType;
 import com.neatlogic.autoexecrunner.restful.annotation.Input;
 import com.neatlogic.autoexecrunner.restful.annotation.Param;
 import com.neatlogic.autoexecrunner.restful.core.privateapi.PrivateBinaryStreamApiComponentBase;
 import com.neatlogic.autoexecrunner.util.FileSafeUtil;
 import com.neatlogic.autoexecrunner.util.FileUtil;
-import com.neatlogic.autoexecrunner.util.JobUtil;
 import com.neatlogic.autoexecrunner.util.TimeUtil;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.File;
-import java.util.Arrays;
 import java.util.Date;
-import java.util.Objects;
 
 @Component
 public class JobPhaseNodeExecuteAuditDownloadApi extends PrivateBinaryStreamApiComponentBase {
@@ -44,6 +39,7 @@ public class JobPhaseNodeExecuteAuditDownloadApi extends PrivateBinaryStreamApiC
         return "下载作业节点执行记录";
     }
 
+    /** 下载按时间、状态和执行用户定位的审计记录。 */
     @Input({
             @Param(name = "jobId", type = ApiParamType.LONG, desc = "作业Id", isRequired = true),
             @Param(name = "nodeId", type = ApiParamType.LONG, desc = "作业nodeId", isRequired = true),
@@ -58,28 +54,12 @@ public class JobPhaseNodeExecuteAuditDownloadApi extends PrivateBinaryStreamApiC
     })
     @Override
     public Object myDoService(JSONObject jsonObj, HttpServletRequest request, HttpServletResponse response) throws Exception {
-        Long jobId = jsonObj.getLong("jobId");
-        Long startTime = jsonObj.getLong("startTime");
-        String execUser = jsonObj.getString("execUser");
-        String phase = jsonObj.getString("phase");
-        String ip = jsonObj.getString("ip");
-        String sqlName = jsonObj.getString("sqlName");
-        String port = jsonObj.getString("port") == null ? StringUtils.EMPTY : jsonObj.getString("port");
-        String execMode = jsonObj.getString("execMode");
-        String status = jsonObj.getString("status");
-        String logRootPath = Config.AUTOEXEC_HOME() + File.separator + JobUtil.getJobPath(jobId.toString(), new StringBuilder()) + File.separator + "log";
-        String logPath = phase + File.separator;
-        if (Objects.equals(execMode, "sqlfile") && StringUtils.isNotBlank(sqlName)) {
-            logPath += ip + "-" + port + "-" + jsonObj.getString("resourceId") + File.separator + sqlName + ".hislog" + File.separator;
-        } else {
-            if (Arrays.asList("target", "runner_target").contains(execMode)) {
-                logPath += ip + "-" + port + "-" + jsonObj.getString("resourceId") + ".hislog" + File.separator;
-            } else {
-                logPath += "local-0-0.hislog" + File.separator;
-            }
-        }
-        logPath += TimeUtil.convertDateToString(new Date(startTime), TimeUtil.YYYYMMDD_HHMMSS) + "." + status + "." + execUser + ".txt";
-        File logFile = FileSafeUtil.getDownloadFile(logPath, logRootPath);
+        String phase = String.valueOf(jsonObj.getString("phase"));
+        String time = TimeUtil.convertDateToString(new Date(jsonObj.getLong("startTime")), TimeUtil.YYYYMMDD_HHMMSS);
+        String recordName = time + "." + jsonObj.getString("status") + "." + jsonObj.getString("execUser") + ".txt";
+        String suffix = ".hislog" + File.separator + recordName;
+        JobPhaseNodeFile.NodePath path = JobPhaseNodeFile.buildNodePath(jsonObj, "log", phase, true, suffix, suffix);
+        File logFile = FileSafeUtil.getDownloadFile(path.relativePath(), path.root());
         FileUtil.downloadFileByPath(logFile.getPath(), response);
         return null;
     }

@@ -23,6 +23,7 @@ import com.neatlogic.autoexecrunner.exception.job.FifoWriteException;
 import com.neatlogic.autoexecrunner.util.FifoWriter;
 import com.neatlogic.autoexecrunner.util.FileSafeUtil;
 import com.neatlogic.autoexecrunner.util.JobUtil;
+import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
@@ -56,18 +57,10 @@ public class JobPhaseNodeSubmitWaitInputApi extends PrivateApiComponentBase {
     @Override
     public Object myDoService(JSONObject jsonObj) throws Exception {
         String option = jsonObj.getString("option");
-        String pipeFile = jsonObj.getString("pipeFile");
         Long jobId = jsonObj.getLong("jobId");
         Long nodeId = jsonObj.getLong("nodeId");
-        String root = Config.AUTOEXEC_HOME();
         try {
-            // pipeFile 是状态文件内的原始路径，保留合法文件名中的 + 和百分号。
-            File file = getPipeFile(root, pipeFile);
-            if (jobId != null) {
-                // 先约束到工作根目录，再按作业收紧；旧客户端只提供管道和选项。
-                File jobDirectory = new File(root, JobUtil.getJobPath(jobId.toString(), new StringBuilder()));
-                FileSafeUtil.validateFilePathAllowed(jobDirectory, file);
-            }
+            File file = getPipeFile(jsonObj, jobId);
             FifoWriter.write(file.toPath(), (option + System.lineSeparator()).getBytes(StandardCharsets.UTF_8));
         } catch (ApiRuntimeException ex) {
             logger.error("交互管道投递失败，jobId={}，nodeId={}", jobId, nodeId, ex);
@@ -79,18 +72,35 @@ public class JobPhaseNodeSubmitWaitInputApi extends PrivateApiComponentBase {
         return null;
     }
 
-    /** 将引擎上报的工作根真实路径还原为配置路径，再统一检查目录边界和禁用路径。 */
-    private static File getPipeFile(String root, String pipeFile) throws IOException {
-        Path configuredRoot = new File(root).toPath().toAbsolutePath().normalize();
-        Path reported = new File(pipeFile).toPath().normalize();
-        if (reported.isAbsolute() && !reported.startsWith(configuredRoot)) {
-            Path realRoot = configuredRoot.toRealPath();
+    /** 以当前 SQL 节点校验发布管道，缺少节点上下文的旧请求沿用工作根和作业根。 */
+    private static File getPipeFile(JSONObject request, Long jobId) throws IOException {
+        Path workRoot = Path.of(Config.AUTOEXEC_HOME()).toAbsolutePath().normalize();
+        Path reported = Path.of(request.getString("pipeFile")).normalize();
+        if (reported.isAbsolute() && !reported.startsWith(workRoot)) {
+            Path realRoot = workRoot.toRealPath();
             if (reported.startsWith(realRoot)) {
-                // 只替换已知工作根前缀，保留管道本身和中间目录的软链接供后续校验。
-                pipeFile = realRoot.relativize(reported).toString();
+                // 仅替换工作根前缀，保留节点软链接和管道原名中的 +、百分号。
+                reported = realRoot.relativize(reported);
             }
         }
-        return FileSafeUtil.getChildPath(root, pipeFile);
+        String pipePath = workRoot.resolve(reported).toString();
+        if (jobId == null) {
+            return FileSafeUtil.getChildPath(workRoot.toString(), pipePath);
+        }
+        File jobDirectory = workRoot.resolve(JobUtil.getJobPath(jobId.toString(), new StringBuilder())).toFile();
+        String phase = request.getString("phase");
+        if ("sqlfile".equals(request.getString("execMode")) && StringUtils.isNoneBlank(
+                request.getString("sqlName"), phase, request.getString("ip"), request.getString("resourceId"))) {
+            File phaseDirectory = new File(new File(jobDirectory, "log"), FileSafeUtil.requirePathSegment(phase, "phase"));
+            String nodeRoot = JobPhaseNodeFile.nodeDirectory(phaseDirectory.getPath(), JobPhaseNodeFile.nodeName(request));
+            File file = FileSafeUtil.getChildPath(nodeRoot, pipePath);
+            // 发布节点可以指向作业外，原工作根和作业根的禁访配置仍适用于该管道。
+            FileSafeUtil.validateForbiddenPaths(file, workRoot.toFile(), jobDirectory);
+            return file;
+        }
+        File file = FileSafeUtil.getChildPath(workRoot.toString(), pipePath);
+        FileSafeUtil.validateFilePathAllowed(jobDirectory, file);
+        return file;
     }
 
     @Override

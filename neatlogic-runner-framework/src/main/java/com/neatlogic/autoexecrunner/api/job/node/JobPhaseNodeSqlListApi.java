@@ -13,18 +13,19 @@ package com.neatlogic.autoexecrunner.api.job.node;
 
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
-import com.neatlogic.autoexecrunner.common.config.Config;
 import com.neatlogic.autoexecrunner.constvalue.ApiParamType;
 import com.neatlogic.autoexecrunner.dto.FileVo;
+import com.neatlogic.autoexecrunner.exception.core.UserMessageException;
 import com.neatlogic.autoexecrunner.restful.annotation.Input;
 import com.neatlogic.autoexecrunner.restful.annotation.Output;
 import com.neatlogic.autoexecrunner.restful.annotation.Param;
 import com.neatlogic.autoexecrunner.restful.core.privateapi.PrivateApiComponentBase;
 import com.neatlogic.autoexecrunner.util.FileSafeUtil;
 import com.neatlogic.autoexecrunner.util.FileUtil;
-import com.neatlogic.autoexecrunner.util.JobUtil;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.lang3.StringUtils;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
@@ -37,11 +38,14 @@ import java.util.List;
  **/
 @Component
 public class JobPhaseNodeSqlListApi extends PrivateApiComponentBase {
+    private static final Logger logger = LoggerFactory.getLogger(JobPhaseNodeSqlListApi.class);
+
     @Override
     public String getName() {
         return "获取作业节点sql列表";
     }
 
+    /** 通过节点目录列出 SQL 状态，文件的真实路径必须位于该节点内。 */
     @Input({
             @Param(name = "jobId", type = ApiParamType.LONG, desc = "作业Id", isRequired = true),
             @Param(name = "nodeId", type = ApiParamType.LONG, desc = "作业nodeId", isRequired = true),
@@ -55,21 +59,21 @@ public class JobPhaseNodeSqlListApi extends PrivateApiComponentBase {
     })
     @Override
     public Object myDoService(JSONObject jsonObj) throws Exception {
-        Long jobId = jsonObj.getLong("jobId");
-        String phase = jsonObj.getString("phase");
-        String ip = jsonObj.getString("ip");
-        String port = jsonObj.getString("port") == null ? StringUtils.EMPTY : jsonObj.getString("port");
-        String statusRootPath = Config.AUTOEXEC_HOME() + File.separator + JobUtil.getJobPath(jobId.toString(), new StringBuilder()) + File.separator + "status";
-        String logPath = phase + File.separator;
-        logPath += ip + "-" + port + "-" + jsonObj.getString("resourceId");
-        File sqlStatusDirectory = FileSafeUtil.getPath(logPath, statusRootPath);
+        String phase = FileSafeUtil.requirePathSegment(FileSafeUtil.decode(jsonObj.getString("phase")), "phase");
+        String parent = JobPhaseNodeFile.jobDirectory(jsonObj, "status") + File.separator + phase;
+        String root = JobPhaseNodeFile.nodeDirectory(parent, FileSafeUtil.decode(JobPhaseNodeFile.nodeName(jsonObj)));
+        File sqlStatusDirectory = FileSafeUtil.getPath(".", root);
         List<FileVo> fileVoList = FileUtil.readFileList(sqlStatusDirectory.getPath());
         JSONArray resultArray = new JSONArray();
         if (CollectionUtils.isNotEmpty(fileVoList)) {
             for (FileVo fileVo : fileVoList) {
                 if (fileVo.getIsDirectory() == 0) {
-                    File sqlStatusFile = new File(fileVo.getFilePath()).getCanonicalFile();
-                    if (!FileSafeUtil.isSubPath(sqlStatusDirectory, sqlStatusFile)) {
+                    File sqlStatusFile;
+                    try {
+                        // 枚举得到的文件名已是磁盘原名，直接按节点根校验，并跳过不可访问的条目。
+                        sqlStatusFile = FileSafeUtil.getValidatedChildFile(sqlStatusDirectory, fileVo.getFileName(), root);
+                    } catch (UserMessageException ex) {
+                        logger.error("跳过不允许访问的节点状态文件 {}", fileVo.getFileName(), ex);
                         continue;
                     }
                     String sqlStatusContent = FileUtil.getReadFileContent(sqlStatusFile.getPath());

@@ -12,15 +12,12 @@
 package com.neatlogic.autoexecrunner.api.job.node;
 
 import com.alibaba.fastjson.JSONObject;
-import com.neatlogic.autoexecrunner.common.config.Config;
 import com.neatlogic.autoexecrunner.constvalue.ApiParamType;
 import com.neatlogic.autoexecrunner.restful.annotation.Input;
 import com.neatlogic.autoexecrunner.restful.annotation.Param;
 import com.neatlogic.autoexecrunner.restful.core.privateapi.PrivateBinaryStreamApiComponentBase;
 import com.neatlogic.autoexecrunner.util.FileSafeUtil;
 import com.neatlogic.autoexecrunner.util.FileUtil;
-import com.neatlogic.autoexecrunner.util.JobUtil;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -28,8 +25,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.File;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
-import java.util.Objects;
 
 @Component
 public class JobPhaseNodeLogDownloadApi extends PrivateBinaryStreamApiComponentBase {
@@ -44,6 +39,7 @@ public class JobPhaseNodeLogDownloadApi extends PrivateBinaryStreamApiComponentB
         return "下载剧本节点执行日志";
     }
 
+    /** 下载指定阶段下的节点日志。 */
     @Input({
             @Param(name = "jobId", type = ApiParamType.LONG, desc = "作业Id", isRequired = true),
             @Param(name = "nodeId", type = ApiParamType.LONG, desc = "作业nodeId"),
@@ -56,22 +52,9 @@ public class JobPhaseNodeLogDownloadApi extends PrivateBinaryStreamApiComponentB
     })
     @Override
     public Object myDoService(JSONObject jsonObj, HttpServletRequest request, HttpServletResponse response) throws Exception {
-        Long jobId = jsonObj.getLong("jobId");
-        String phase = URLDecoder.decode(jsonObj.getString("phase"), StandardCharsets.UTF_8.name());
-        String sqlName = jsonObj.getString("sqlName");
-        String ip = jsonObj.getString("ip");
-        String port = jsonObj.getString("port") == null ? StringUtils.EMPTY : jsonObj.getString("port");
-        String execMode = jsonObj.getString("execMode");
-        String logRootPath = Config.AUTOEXEC_HOME() + File.separator + JobUtil.getJobPath(jobId.toString(), new StringBuilder()) + File.separator + "log";
-        String logPath = phase + File.separator;
-        if (Arrays.asList("target", "runner_target").contains(execMode)) {
-            logPath += ip + "-" + port + "-" + jsonObj.getString("resourceId") + ".txt";
-        } else if (Objects.equals(execMode, "sqlfile")) {
-            logPath += ip + "-" + port + "-" + jsonObj.getString("resourceId") + File.separator + sqlName + ".txt";
-        } else {
-            logPath += "local-0-0.txt";
-        }
-        File logFile = FileSafeUtil.getDownloadFile(logPath, logRootPath);
+        String phase = URLDecoder.decode(jsonObj.getString("phase"), StandardCharsets.UTF_8);
+        JobPhaseNodeFile.NodePath path = JobPhaseNodeFile.buildNodePath(jsonObj, "log", phase, true, ".txt", ".txt");
+        File logFile = FileSafeUtil.getDownloadFile(path.relativePath(), path.root());
         FileUtil.downloadFileByPath(logFile.getPath(), response);
         return null;
     }

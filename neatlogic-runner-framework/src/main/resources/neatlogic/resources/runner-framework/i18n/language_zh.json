@@ -33,6 +33,20 @@
         "outside": "请求的文件路径超出允许的工作目录（HTTP 520）",
         "resolvedoutside": "文件解析后的实际位置超出允许的工作目录（HTTP 520）"
       }
+    },
+    "execrtoollog": {
+      "auditid": "目标审计 ID",
+      "auditids": "目标审计 ID 列表",
+      "batchlimit": "每次最多清理 200 个目标审计日志。",
+      "denied": "当前身份无权访问本租户直接执行日志。",
+      "direction": "读取方向",
+      "invalididentity": "直接执行日志的租户或目标审计 ID 无效。",
+      "logpos": "日志游标",
+      "purge": "清理直接执行日志",
+      "tail": "读取直接执行日志"
+    },
+    "jobnode": {
+      "sqlfilename": "SQL 文件名"
     }
   }
 }

@@ -114,6 +114,33 @@ class FileSafeUtilTest {
                 () -> FileSafeUtil.getPath("forbidden/file.txt", root.toString()));
     }
 
+    /** 调用方可将节点软链接作为根，禁访与真实路径检查以该根为基准。 */
+    @Test
+    void shouldReadFromLinkedNodeRoot() throws Exception {
+        Path release = Files.createDirectory(tempDirectory.resolve("release"));
+        Path node = Files.createSymbolicLink(tempDirectory.resolve("db--99"), release);
+        Files.createFile(release.resolve("001.sql.txt"));
+
+        assertEquals(node.resolve("001.sql.txt"),
+                FileSafeUtil.getDownloadFile("001.sql.txt", node.toString()).toPath());
+
+        Path external = Files.createDirectory(tempDirectory.resolve("external"));
+        Files.createFile(external.resolve("file.txt"));
+        Files.createSymbolicLink(release.resolve("elsewhere"), external);
+        assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getPath("elsewhere/file.txt", node.toString()));
+
+        Config.properties.setProperty(FORBIDDEN_PATH_CONFIG_KEY, "001.sql.txt");
+        assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getPath("001.sql.txt", node.toString()));
+    }
+
+    /** 动态路径段只能作为一级目录加入校验根。 */
+    @Test
+    void shouldRejectInvalidRootSegment() {
+        assertEquals("执行SQL", FileSafeUtil.requirePathSegment("执行SQL", "phase"));
+        assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.requirePathSegment("..", "phase"));
+        assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.requirePathSegment("a/b", "phase"));
+    }
+
     private void restoreProperty(String key, String value) {
         if (value == null) {
             Config.properties.remove(key);

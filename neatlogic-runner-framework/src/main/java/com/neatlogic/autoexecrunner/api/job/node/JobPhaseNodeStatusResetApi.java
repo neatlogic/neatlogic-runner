@@ -16,10 +16,12 @@ import com.alibaba.fastjson.JSONObject;
 import com.neatlogic.autoexecrunner.common.config.Config;
 import com.neatlogic.autoexecrunner.constvalue.ApiParamType;
 import com.neatlogic.autoexecrunner.exception.MongodbException;
+import com.neatlogic.autoexecrunner.exception.file.FileDeleteException;
 import com.neatlogic.autoexecrunner.restful.annotation.Input;
 import com.neatlogic.autoexecrunner.restful.annotation.Output;
 import com.neatlogic.autoexecrunner.restful.annotation.Param;
 import com.neatlogic.autoexecrunner.restful.core.privateapi.PrivateApiComponentBase;
+import com.neatlogic.autoexecrunner.util.FileSafeUtil;
 import com.neatlogic.autoexecrunner.util.FileUtil;
 import com.neatlogic.autoexecrunner.util.JobUtil;
 import org.apache.commons.collections4.CollectionUtils;
@@ -51,6 +53,7 @@ public class JobPhaseNodeStatusResetApi extends PrivateApiComponentBase {
     @Resource
     MongoTemplate mongoTemplate;
 
+    /** 按请求范围重置状态，指定 SQL 时以发布节点目录校验待删除的文件。 */
     @Input({
             @Param(name = "jobId", type = ApiParamType.STRING, desc = "作业Id", isRequired = true),
             @Param(name = "phaseName", type = ApiParamType.STRING, desc = "作业剧本Name", isRequired = true),
@@ -96,13 +99,12 @@ public class JobPhaseNodeStatusResetApi extends PrivateApiComponentBase {
             }
         } else if (CollectionUtils.isNotEmpty(jobPhaseNodeSqlList)) {
             for (int i = 0; i < jobPhaseNodeSqlList.size(); i++) {
-                StringBuilder nodeStatusPath = new StringBuilder(Config.AUTOEXEC_HOME() + File.separator + JobUtil.getJobPath(jobId.toString(), new StringBuilder()) + File.separator + "status" + File.separator + phase + File.separator);
-                JSONObject node = jobPhaseNodeSqlList.getJSONObject(i);
-                String host = node.getString("host");
-                Integer port = node.getInteger("port");
-                nodeStatusPath.append(host).append("-").append(port == null ? StringUtils.EMPTY : port).append("-").append(node.getString("resourceId")).append(File.separator).append(node.getString("sqlFile")).append(".txt");
-                //删除对应status文件记录
-                FileUtil.deleteDirectoryOrFile(nodeStatusPath.toString());
+                JobPhaseNodeFile.NodePath path = JobPhaseNodeFile.sqlStatusPath(jsonObj, jobPhaseNodeSqlList.getJSONObject(i));
+                File file = FileSafeUtil.getChildPath(path.root(), path.relativePath());
+                // 指定 SQL 时只重置一个状态文件，目录不能作为递归删除目标。
+                if (file.isFile() && !file.delete() && file.exists()) {
+                    throw new FileDeleteException(file.getPath());
+                }
             }
         } else {
             //重置整个phase

@@ -12,20 +12,18 @@
 package com.neatlogic.autoexecrunner.api.job.node;
 
 import com.alibaba.fastjson.JSONObject;
-import com.neatlogic.autoexecrunner.common.config.Config;
 import com.neatlogic.autoexecrunner.constvalue.ApiParamType;
+import com.neatlogic.autoexecrunner.dto.FileVo;
 import com.neatlogic.autoexecrunner.restful.annotation.Input;
 import com.neatlogic.autoexecrunner.restful.annotation.Output;
 import com.neatlogic.autoexecrunner.restful.annotation.Param;
 import com.neatlogic.autoexecrunner.restful.core.privateapi.PrivateApiComponentBase;
+import com.neatlogic.autoexecrunner.util.FileSafeUtil;
 import com.neatlogic.autoexecrunner.util.FileUtil;
-import com.neatlogic.autoexecrunner.util.JobUtil;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
-import java.util.Arrays;
-import java.util.Objects;
+import java.util.List;
 
 /**
  * @author lvzk
@@ -38,6 +36,7 @@ public class JobPhaseNodeExecuteAuditListApi extends PrivateApiComponentBase {
         return "获取作业节点执行记录";
     }
 
+    /** 在节点审计目录内列出执行记录，保留磁盘文件名的原始编码。 */
     @Input({
             @Param(name = "jobId", type = ApiParamType.LONG, desc = "作业Id", isRequired = true),
             @Param(name = "nodeId", type = ApiParamType.LONG, desc = "作业nodeId", isRequired = true),
@@ -51,23 +50,14 @@ public class JobPhaseNodeExecuteAuditListApi extends PrivateApiComponentBase {
     })
     @Override
     public Object myDoService(JSONObject jsonObj) throws Exception {
-        Long jobId = jsonObj.getLong("jobId");
-        String phase = jsonObj.getString("phase");
-        String ip = jsonObj.getString("ip");
-        String sqlName = jsonObj.getString("sqlName");
-        String port = jsonObj.getString("port") == null ? StringUtils.EMPTY : jsonObj.getString("port");
-        String execMode = jsonObj.getString("execMode");
-        String logPath = Config.AUTOEXEC_HOME() + File.separator + JobUtil.getJobPath(jobId.toString(), new StringBuilder()) + File.separator + "log" + File.separator + phase + File.separator;
-        if (Objects.equals(execMode, "sqlfile") && StringUtils.isNotBlank(sqlName)) {
-            logPath += ip + "-" + port + "-" + jsonObj.getString("resourceId") + File.separator + sqlName + ".hislog";
-        } else {
-            if (Arrays.asList("target", "runner_target").contains(execMode)) {
-                logPath += ip + "-" + port + "-" + jsonObj.getString("resourceId") + ".hislog";
-            } else {
-                logPath += "local-0-0.hislog";
-            }
+        String phase = String.valueOf(jsonObj.getString("phase"));
+        JobPhaseNodeFile.NodePath path = JobPhaseNodeFile.buildNodePath(jsonObj, "log", phase, false, ".hislog", ".hislog");
+        File directory = FileSafeUtil.getChildPath(path.root(), path.relativePath());
+        List<FileVo> records = FileUtil.readFileList(directory.getPath());
+        for (FileVo record : records) {
+            FileSafeUtil.getValidatedChildFile(directory, record.getFileName(), path.root());
         }
-        return FileUtil.readFileList(logPath);
+        return records;
     }
 
     @Override

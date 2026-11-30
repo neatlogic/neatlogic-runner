@@ -170,7 +170,21 @@ public final class FileSafeUtil {
         if (!realFile.startsWith(realRoot)) {
             throw new UserMessageException("文件真实路径不允许访问", RunnerMessages.t("runnerframework.error.path.resolvedoutside"), null);
         }
-        for (File forbiddenPath : getForbiddenPathList(normalizedRoot)) {
+        validateForbiddenPaths(normalizedRoot, normalizedFile, realFile);
+    }
+
+    /** 文件已按节点根校验后，沿用其他业务根下的相对禁访配置。 */
+    public static void validateForbiddenPaths(File file, File... configurationRoots) throws IOException {
+        File normalizedFile = getNormalizedAbsoluteFile(file.getPath());
+        Path realFile = resolveRealPath(normalizedFile.toPath());
+        for (File root : configurationRoots) {
+            validateForbiddenPaths(root, normalizedFile, realFile);
+        }
+    }
+
+    /** 同时检查禁访目录的业务路径及其真实目标。 */
+    private static void validateForbiddenPaths(File root, File normalizedFile, Path realFile) throws IOException {
+        for (File forbiddenPath : getForbiddenPathList(root)) {
             if (isSubPath(forbiddenPath, normalizedFile)
                     || realFile.startsWith(resolveRealPath(forbiddenPath.toPath()))) {
                 throw new UserMessageException("文件路径不允许访问", RunnerMessages.t("runnerframework.error.path.forbidden"), null);
@@ -236,8 +250,22 @@ public final class FileSafeUtil {
 
     private static void validateLexicalSubPath(File root, File file) {
         if (!isSubPath(root, file)) {
-            throw new UserMessageException("文件路径不合法", RunnerMessages.t("runnerframework.error.path.outside"), null);
+            throw invalidPath("文件路径不合法");
         }
+    }
+
+    /** 校验调用方将要拼进根目录的单个目录名。 */
+    public static String requirePathSegment(String segment, String field) {
+        if (StringUtils.isEmpty(segment) || ".".equals(segment) || "..".equals(segment)
+                || StringUtils.containsAny(segment, '/', '\\', '\0') || new File(segment).isAbsolute()) {
+            throw invalidPath("目录路径段不合法：" + field);
+        }
+        return segment;
+    }
+
+    /** 复用路径越界提示，保留调用方可诊断的原因。 */
+    private static UserMessageException invalidPath(String reason) {
+        return new UserMessageException(reason, RunnerMessages.t("runnerframework.error.path.outside"), null);
     }
 
     public static boolean isSubPath(File root, File file){

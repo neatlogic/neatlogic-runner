@@ -12,7 +12,6 @@
 package com.neatlogic.autoexecrunner.api.job.node;
 
 import com.alibaba.fastjson.JSONObject;
-import com.neatlogic.autoexecrunner.common.config.Config;
 import com.neatlogic.autoexecrunner.constvalue.ApiParamType;
 import com.neatlogic.autoexecrunner.restful.annotation.Input;
 import com.neatlogic.autoexecrunner.restful.annotation.Output;
@@ -20,13 +19,9 @@ import com.neatlogic.autoexecrunner.restful.annotation.Param;
 import com.neatlogic.autoexecrunner.restful.core.privateapi.PrivateApiComponentBase;
 import com.neatlogic.autoexecrunner.util.FileSafeUtil;
 import com.neatlogic.autoexecrunner.util.FileUtil;
-import com.neatlogic.autoexecrunner.util.JobUtil;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
-import java.util.Arrays;
-import java.util.Objects;
 
 /**
  * @author lvzk
@@ -39,6 +34,7 @@ public class JobPhaseNodeLogTailApi extends PrivateApiComponentBase {
         return "实时获取剧本节点执行日志";
     }
 
+    /** 读取指定游标处的节点日志。 */
     @Input({
             @Param(name = "jobId", type = ApiParamType.LONG, desc = "作业Id", isRequired = true),
             @Param(name = "resourceId", type = ApiParamType.LONG, desc = "资源id"),
@@ -56,28 +52,12 @@ public class JobPhaseNodeLogTailApi extends PrivateApiComponentBase {
     })
     @Override
     public Object myDoService(JSONObject jsonObj) throws Exception {
-        Long jobId = jsonObj.getLong("jobId");
-        String phase = jsonObj.getString("phase");
-        String sqlName = jsonObj.getString("sqlName");
         Long logPos = jsonObj.getLong("logPos");
-        String ip = jsonObj.getString("ip");
-        String port = jsonObj.getString("port") == null ? StringUtils.EMPTY : jsonObj.getString("port");
         String direction = jsonObj.getString("direction");
-        String execMode = jsonObj.getString("execMode");
         String encoding = jsonObj.getString("encoding");
-        String logRootPath = Config.AUTOEXEC_HOME() + File.separator + JobUtil.getJobPath(jobId.toString(), new StringBuilder()) + File.separator + "log";
-        String logPath = phase + File.separator;
-        if (Objects.equals(execMode, "sqlfile") && StringUtils.isNotBlank(sqlName)) {
-            logPath += ip + "-" + port + "-" + jsonObj.getString("resourceId") + File.separator + sqlName + ".txt";
-        } else {
-            if (Arrays.asList("target", "runner_target").contains(execMode)) {
-                logPath += ip + "-" + port + "-" + jsonObj.getString("resourceId") + ".txt";
-            } else {
-                logPath += "local-0-0.txt";
-            }
-        }
-
-        File logFile = FileSafeUtil.getPath(logPath, logRootPath);
+        String phase = String.valueOf(jsonObj.getString("phase"));
+        JobPhaseNodeFile.NodePath path = JobPhaseNodeFile.buildNodePath(jsonObj, "log", phase, false, ".txt", ".txt");
+        File logFile = FileSafeUtil.getPath(path.relativePath(), path.root());
         return FileUtil.tailLogWithoutHtml(logFile.getPath(), logPos, direction, encoding, jsonObj.getString("status"), false);
     }
 

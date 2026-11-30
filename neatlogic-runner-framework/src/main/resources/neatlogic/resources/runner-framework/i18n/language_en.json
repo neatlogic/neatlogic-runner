@@ -33,6 +33,20 @@
         "outside": "The requested file path is outside the permitted working directory (HTTP 520)",
         "resolvedoutside": "The resolved file path is outside the permitted working directory (HTTP 520)"
       }
+    },
+    "execrtoollog": {
+      "auditid": "Target Audit ID",
+      "auditids": "Target Audit IDs",
+      "batchlimit": "A request can purge logs for up to 200 target audits.",
+      "denied": "The current identity cannot access direct execution logs for this tenant.",
+      "direction": "Read Direction",
+      "invalididentity": "The tenant or target audit ID for the direct execution log is invalid.",
+      "logpos": "Log Cursor",
+      "purge": "Purge Direct Execution Logs",
+      "tail": "Read Direct Execution Log"
+    },
+    "jobnode": {
+      "sqlfilename": "SQL File Name"
     }
   }
 }

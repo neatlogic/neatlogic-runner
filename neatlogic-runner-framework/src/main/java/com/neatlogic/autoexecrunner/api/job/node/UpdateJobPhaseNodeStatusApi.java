@@ -18,14 +18,13 @@ import com.mongodb.client.model.BulkWriteOptions;
 import com.mongodb.client.model.UpdateOneModel;
 import com.mongodb.client.model.UpdateOptions;
 import com.mongodb.client.model.WriteModel;
-import com.neatlogic.autoexecrunner.common.config.Config;
 import com.neatlogic.autoexecrunner.constvalue.ApiParamType;
 import com.neatlogic.autoexecrunner.restful.annotation.Input;
 import com.neatlogic.autoexecrunner.restful.annotation.Output;
 import com.neatlogic.autoexecrunner.restful.annotation.Param;
 import com.neatlogic.autoexecrunner.restful.core.privateapi.PrivateApiComponentBase;
+import com.neatlogic.autoexecrunner.util.FileSafeUtil;
 import com.neatlogic.autoexecrunner.util.FileUtil;
-import com.neatlogic.autoexecrunner.util.JobUtil;
 import org.apache.commons.collections4.CollectionUtils;
 import org.apache.commons.collections4.MapUtils;
 import org.apache.commons.lang3.StringUtils;
@@ -60,6 +59,7 @@ public class UpdateJobPhaseNodeStatusApi extends PrivateApiComponentBase {
     @Resource
     MongoTemplate mongoTemplate;
 
+    /** 更新节点状态，指定 SQL 时在读写前校验节点目录内的状态文件。 */
     @Input({
             @Param(name = "jobId", type = ApiParamType.STRING, desc = "作业Id", isRequired = true),
             @Param(name = "phaseName", type = ApiParamType.STRING, desc = "作业剧本Name", isRequired = true),
@@ -119,18 +119,19 @@ public class UpdateJobPhaseNodeStatusApi extends PrivateApiComponentBase {
         }
         //更新节点状态文件
         if (CollectionUtils.isNotEmpty(phaseNodeList)) {
-            phaseNodeList.forEach(n -> {
-                JSONObject node = JSONObject.parseObject(JSONObject.toJSONString(n));
-                String host = node.getString("host");
-                Integer port = node.getInteger("port");
-                //删除对应status文件记录
-                String nodeStatusPath = Config.AUTOEXEC_HOME() + File.separator + JobUtil.getJobPath(jobId.toString(), new StringBuilder()) + File.separator + "status" + File.separator + phase + File.separator;
-                if (Objects.equals("sqlfile", execMode)) {
-                    nodeStatusPath += host + "-" + (port == null ? StringUtils.EMPTY : port) + "-" + node.getString("resourceId") + File.separator + node.getString("sqlFile") + ".txt";
-                } else if (Arrays.asList("target", "runner_target").contains(execMode)) {
-                    nodeStatusPath += host + "-" + (port == null ? StringUtils.EMPTY : port) + "-" + node.getString("resourceId") + ".json";
+            for (int i = 0; i < phaseNodeList.size(); i++) {
+                JSONObject node = phaseNodeList.getJSONObject(i);
+                String nodeStatusPath;
+                if ("sqlfile".equals(execMode)) {
+                    JobPhaseNodeFile.NodePath path = JobPhaseNodeFile.sqlStatusPath(jsonObj, node);
+                    nodeStatusPath = FileSafeUtil.getChildPath(path.root(), path.relativePath()).getPath();
                 } else {
-                    nodeStatusPath += "local-0-0.json";
+                    String name = "local-0-0";
+                    if (Arrays.asList("target", "runner_target").contains(execMode)) {
+                        Integer port = node.getInteger("port");
+                        name = node.getString("host") + "-" + (port == null ? StringUtils.EMPTY : port) + "-" + node.getString("resourceId");
+                    }
+                    nodeStatusPath = JobPhaseNodeFile.jobDirectory(jsonObj, "status") + File.separator + phase + File.separator + name + ".json";
                 }
                 try {
                     String nodeStatusJsonStr = FileUtil.getReadFileContent(nodeStatusPath);
@@ -144,7 +145,7 @@ public class UpdateJobPhaseNodeStatusApi extends PrivateApiComponentBase {
                 } catch (Exception ex) {
                     logger.error(ex.getMessage(), ex);
                 }
-            });
+            }
         }
         return null;
     }

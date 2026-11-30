@@ -12,7 +12,6 @@
 package com.neatlogic.autoexecrunner.api.job.node;
 
 import com.alibaba.fastjson.JSONObject;
-import com.neatlogic.autoexecrunner.common.config.Config;
 import com.neatlogic.autoexecrunner.constvalue.ApiParamType;
 import com.neatlogic.autoexecrunner.restful.annotation.Input;
 import com.neatlogic.autoexecrunner.restful.annotation.Output;
@@ -20,12 +19,9 @@ import com.neatlogic.autoexecrunner.restful.annotation.Param;
 import com.neatlogic.autoexecrunner.restful.core.privateapi.PrivateApiComponentBase;
 import com.neatlogic.autoexecrunner.util.FileSafeUtil;
 import com.neatlogic.autoexecrunner.util.FileUtil;
-import com.neatlogic.autoexecrunner.util.JobUtil;
-import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
-import java.util.Arrays;
 
 /**
  * @author lvzk
@@ -38,10 +34,12 @@ public class JobPhaseNodeOutputParamGetApi extends PrivateApiComponentBase {
         return "获取作业节点输出参数";
     }
 
+    /** 按节点读取作业输出参数，输出目录直接位于作业目录下。 */
     @Input({
             @Param(name = "jobId", type = ApiParamType.LONG, desc = "作业Id", isRequired = true),
             @Param(name = "nodeId", type = ApiParamType.LONG, desc = "作业nodeId", isRequired = true),
             @Param(name = "resourceId", type = ApiParamType.LONG, desc = "资源id"),
+            @Param(name = "sqlName", type = ApiParamType.STRING, desc = "runnerframework.jobnode.sqlfilename"),
             @Param(name = "phase", type = ApiParamType.STRING, desc = "作业剧本Name", isRequired = true),
             @Param(name = "ip", type = ApiParamType.STRING, desc = "ip"),
             @Param(name = "port", type = ApiParamType.INTEGER, desc = "端口"),
@@ -51,19 +49,9 @@ public class JobPhaseNodeOutputParamGetApi extends PrivateApiComponentBase {
     })
     @Override
     public Object myDoService(JSONObject jsonObj) throws Exception {
-        Long jobId = jsonObj.getLong("jobId");
-        String ip = jsonObj.getString("ip");
-        String port = jsonObj.getString("port") == null ? StringUtils.EMPTY : jsonObj.getString("port");
-        String execMode = jsonObj.getString("execMode");
-        String outputRootPath = Config.AUTOEXEC_HOME() + File.separator + JobUtil.getJobPath(jobId.toString(), new StringBuilder()) + File.separator + "output";
-        String logPath = StringUtils.EMPTY;
-        if (Arrays.asList("target","runner_target").contains(execMode)) {
-            logPath +=  ip + "-" + port + "-" + jsonObj.getString("resourceId") + ".json";
-        }else{
-            logPath += "local-0-0.json";
-        }
-        File logFile = FileSafeUtil.getPath(logPath, outputRootPath);
-        return FileUtil.getReadFileContent(logFile.getPath());
+        JobPhaseNodeFile.NodePath path = JobPhaseNodeFile.buildNodePath(jsonObj, "output", null, true, ".json", ".json");
+        File outputFile = FileSafeUtil.getPath(path.relativePath(), path.root());
+        return FileUtil.getReadFileContent(outputFile.getPath());
     }
 
     @Override

@@ -12,7 +12,6 @@
 package com.neatlogic.autoexecrunner.api.job.node;
 
 import com.alibaba.fastjson.JSONObject;
-import com.neatlogic.autoexecrunner.common.config.Config;
 import com.neatlogic.autoexecrunner.constvalue.ApiParamType;
 import com.neatlogic.autoexecrunner.restful.annotation.Input;
 import com.neatlogic.autoexecrunner.restful.annotation.Output;
@@ -20,7 +19,6 @@ import com.neatlogic.autoexecrunner.restful.annotation.Param;
 import com.neatlogic.autoexecrunner.restful.core.privateapi.PrivateApiComponentBase;
 import com.neatlogic.autoexecrunner.util.FileSafeUtil;
 import com.neatlogic.autoexecrunner.util.FileUtil;
-import com.neatlogic.autoexecrunner.util.JobUtil;
 import org.springframework.stereotype.Component;
 
 import java.io.File;
@@ -36,6 +34,7 @@ public class JobPhaseNodeSqlContentGetApi extends PrivateApiComponentBase {
         return "获取作业节点sql文件内容";
     }
 
+    /** SQL 原文按阶段存放，发布作业的阶段目录可链接到制品的 db 目录。 */
     @Input({
             @Param(name = "jobId", type = ApiParamType.LONG, desc = "作业Id", isRequired = true),
             @Param(name = "phase", type = ApiParamType.STRING, desc = "作业阶段", isRequired = true),
@@ -46,11 +45,10 @@ public class JobPhaseNodeSqlContentGetApi extends PrivateApiComponentBase {
     })
     @Override
     public Object myDoService(JSONObject jsonObj) throws Exception {
-        //非发布sql文件路径  /app/autoexec/data/job/638/151/568/343/048/sqlfile/execSql/test.sql
-        String sqlFileRootPath = Config.AUTOEXEC_HOME() + File.separator
-                + JobUtil.getJobPath(jsonObj.getLong("jobId").toString(), new StringBuilder())
-                + File.separator + "sqlfile";
-        File sqlFile = FileSafeUtil.getPath(jsonObj.getString("phase") + File.separator + jsonObj.getString("sqlName"), sqlFileRootPath);
+        File sqlRoot = new File(JobPhaseNodeFile.jobDirectory(jsonObj, "sqlfile"));
+        String phase = FileSafeUtil.requirePathSegment(FileSafeUtil.decode(jsonObj.getString("phase")), "phase");
+        File phaseRoot = new File(sqlRoot, phase);
+        File sqlFile = FileSafeUtil.getPath(jsonObj.getString("sqlName"), phaseRoot.getPath());
         return FileUtil.getSqlFileContent(sqlFile.getPath(), jsonObj.getString("encoding"));
     }
 

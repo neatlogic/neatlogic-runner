@@ -243,7 +243,7 @@ public class FolderZipperUtil {
     }
 
     /**
-     * 打包边界使用当前制品目录，禁止路径同时按 DATA_HOME 的配置语义匹配。
+     * 校验制品目录的打包边界；制品位于 DATA_HOME 下时也校验该目录的真实路径边界。
      */
     private static void validatePackedPath(Path root, Path file) throws IOException {
         FileSafeUtil.validateFilePathAllowed(root.toFile(), file.toFile());

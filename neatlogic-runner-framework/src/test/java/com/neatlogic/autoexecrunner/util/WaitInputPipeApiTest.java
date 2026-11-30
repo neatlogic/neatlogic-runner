@@ -3,6 +3,7 @@ package com.neatlogic.autoexecrunner.util;
 import com.alibaba.fastjson.JSONObject;
 import com.neatlogic.autoexecrunner.api.job.node.JobPhaseNodeSubmitWaitInputApi;
 import com.neatlogic.autoexecrunner.common.config.Config;
+import com.neatlogic.autoexecrunner.common.config.ForbiddenPathTestConfig;
 import com.neatlogic.autoexecrunner.exception.core.ApiRuntimeException;
 import com.neatlogic.autoexecrunner.exception.core.UserMessageException;
 import jnr.constants.platform.OpenFlags;
@@ -55,7 +56,20 @@ class WaitInputPipeApiTest {
             }
             params.put("jobId", 43L);
             assertThrows(ApiRuntimeException.class, () -> api.myDoService(params));
+            // 普通作业目录链接到工作根外时，同一条上报路径仍定位到该作业的 FIFO。
+            Path jobDirectory = actualRoot.resolve("180/743/458/816/000/5");
+            Path linkedTarget = Files.move(jobDirectory, root.resolve("linked-job"));
+            Files.createSymbolicLink(jobDirectory, linkedTarget);
+            params.put("jobId", 1807434588160005L);
+            params.put("pipeFile", actualRoot.relativize(path).toString());
+            params.put("option", "继续");
+            assertNull(api.myDoService(params));
+            byte[] expected = ("继续" + System.lineSeparator()).getBytes(StandardCharsets.UTF_8);
+            byte[] actual = new byte[expected.length];
+            assertEquals(expected.length, posix.read(reader, actual, actual.length));
+            assertArrayEquals(expected, actual);
             params.remove("jobId");
+            assertThrows(ApiRuntimeException.class, () -> api.myDoService(params));
             params.put("pipeFile", root.resolve("../other/input.pipe").toString());
             assertThrows(ApiRuntimeException.class, () -> api.myDoService(params));
         } finally {
@@ -82,14 +96,11 @@ class WaitInputPipeApiTest {
         Field home = Config.class.getDeclaredField("AUTOEXEC_HOME");
         home.setAccessible(true);
         Object previous = home.get(null);
-        String forbiddenKey = "file.safe.forbidden.path";
-        String previousForbidden = Config.properties.getProperty(forbiddenKey);
         POSIX posix = POSIXFactory.getNativePOSIX();
         int reader = posix.open(release.resolve(child).toString(), OpenFlags.O_RDONLY.intValue() | OpenFlags.O_NONBLOCK.intValue(), 0);
         assertTrue(reader >= 0);
         try {
             home.set(null, alias.toString());
-            Config.properties.remove(forbiddenKey);
             JSONObject params = new JSONObject();
             params.put("jobId", 1792167548092427L);
             params.put("phase", "执行SQL");
@@ -110,12 +121,12 @@ class WaitInputPipeApiTest {
                 assertArrayEquals(expected, actual);
             }
 
-            // 三种相对禁访基准和发布目录的绝对禁访配置均须生效。
-            for (Path forbidden : List.of(node.resolve(child.getParent()), job.relativize(node), child.getParent(), release)) {
-                Config.properties.setProperty(forbiddenKey, forbidden.toString());
-                assertThrows(UserMessageException.class, () -> api.myDoService(params));
+            // 业务目录和发布真实目录的绝对禁访项均能阻止管道投递。
+            for (Path forbidden : List.of(alias.resolve(node), release)) {
+                try (var ignored = new ForbiddenPathTestConfig(forbidden)) {
+                    assertThrows(UserMessageException.class, () -> api.myDoService(params));
+                }
             }
-            Config.properties.remove(forbiddenKey);
             params.put("jobId", 43L);
             assertThrows(UserMessageException.class, () -> api.myDoService(params));
             params.put("jobId", 1792167548092427L);
@@ -129,11 +140,6 @@ class WaitInputPipeApiTest {
             params.put("pipeFile", node.resolve("other/input.pipe").toString());
             assertThrows(UserMessageException.class, () -> api.myDoService(params));
         } finally {
-            if (previousForbidden == null) {
-                Config.properties.remove(forbiddenKey);
-            } else {
-                Config.properties.setProperty(forbiddenKey, previousForbidden);
-            }
             home.set(null, previous);
             posix.close(reader);
         }

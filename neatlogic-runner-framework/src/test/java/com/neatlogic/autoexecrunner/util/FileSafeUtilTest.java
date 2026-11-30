@@ -1,9 +1,7 @@
 package com.neatlogic.autoexecrunner.util;
 
-import com.neatlogic.autoexecrunner.common.config.Config;
+import com.neatlogic.autoexecrunner.common.config.ForbiddenPathTestConfig;
 import com.neatlogic.autoexecrunner.exception.core.ApiRuntimeException;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -15,23 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class FileSafeUtilTest {
-    private static final String FORBIDDEN_PATH_CONFIG_KEY = "file.safe.forbidden.path";
-
     @TempDir
     Path tempDirectory;
-
-    private String originalForbiddenPath;
-
-    @BeforeEach
-    void saveFileSafeConfig() {
-        originalForbiddenPath = Config.properties.getProperty(FORBIDDEN_PATH_CONFIG_KEY);
-        Config.properties.remove(FORBIDDEN_PATH_CONFIG_KEY);
-    }
-
-    @AfterEach
-    void restoreFileSafeConfig() {
-        restoreProperty(FORBIDDEN_PATH_CONFIG_KEY, originalForbiddenPath);
-    }
 
     @Test
     void shouldKeepNormalizedPathInsideRoot() throws Exception {
@@ -98,9 +81,9 @@ class FileSafeUtilTest {
         Path forbiddenRoot = Files.createDirectory(root.resolve("forbidden"));
         Files.createFile(forbiddenRoot.resolve("file.txt"));
         Files.createSymbolicLink(root.resolve("link"), forbiddenRoot);
-        Config.properties.setProperty(FORBIDDEN_PATH_CONFIG_KEY, forbiddenRoot.toString());
-
-        assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getPath("link/file.txt", root.toString()));
+        try (var ignored = new ForbiddenPathTestConfig(forbiddenRoot)) {
+            assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getPath("link/file.txt", root.toString()));
+        }
     }
 
     @Test
@@ -108,13 +91,14 @@ class FileSafeUtilTest {
         Path root = Files.createDirectory(tempDirectory.resolve("root"));
         Path forbiddenRoot = Files.createDirectory(root.resolve("forbidden"));
         Files.createFile(forbiddenRoot.resolve("file.txt"));
-        Config.properties.setProperty(FORBIDDEN_PATH_CONFIG_KEY, forbiddenRoot.toString());
-
-        assertThrows(ApiRuntimeException.class,
-                () -> FileSafeUtil.getPath("forbidden/file.txt", root.toString()));
+        try (var ignored = new ForbiddenPathTestConfig(forbiddenRoot)) {
+            assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getPath("forbidden", root.toString()));
+            assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getPath("forbidden/file.txt", root.toString()));
+            assertEquals(root.resolve("forbidden-other"), FileSafeUtil.getPath("forbidden-other", root.toString()).toPath());
+        }
     }
 
-    /** 调用方可将节点软链接作为根，禁访与真实路径检查以该根为基准。 */
+    /** 节点软链接作为访问根时，发布目录内的绝对禁访项仍然生效。 */
     @Test
     void shouldReadFromLinkedNodeRoot() throws Exception {
         Path release = Files.createDirectory(tempDirectory.resolve("release"));
@@ -129,8 +113,9 @@ class FileSafeUtilTest {
         Files.createSymbolicLink(release.resolve("elsewhere"), external);
         assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getPath("elsewhere/file.txt", node.toString()));
 
-        Config.properties.setProperty(FORBIDDEN_PATH_CONFIG_KEY, "001.sql.txt");
-        assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getPath("001.sql.txt", node.toString()));
+        try (var ignored = new ForbiddenPathTestConfig(release.resolve("001.sql.txt"))) {
+            assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getPath("001.sql.txt", node.toString()));
+        }
     }
 
     /** 动态路径段只能作为一级目录加入校验根。 */
@@ -139,13 +124,5 @@ class FileSafeUtilTest {
         assertEquals("执行SQL", FileSafeUtil.requirePathSegment("执行SQL", "phase"));
         assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.requirePathSegment("..", "phase"));
         assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.requirePathSegment("a/b", "phase"));
-    }
-
-    private void restoreProperty(String key, String value) {
-        if (value == null) {
-            Config.properties.remove(key);
-        } else {
-            Config.properties.setProperty(key, value);
-        }
     }
 }

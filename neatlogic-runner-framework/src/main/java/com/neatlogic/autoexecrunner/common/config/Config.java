@@ -4,13 +4,18 @@ import com.neatlogic.autoexecrunner.common.RootConfiguration;
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.BeanInitializationException;
 import org.springframework.boot.SpringApplication;
 import org.springframework.context.ConfigurableApplicationContext;
 
 import jakarta.annotation.Resource;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
 
@@ -28,6 +33,7 @@ public class Config {
     private static Integer SERVER_PORT;//服务端口
     private static Long LOGTAIL_BUFLEN;//日志tail buff长度
     private static String WARN_PATTERN;//告警提示关键字
+    private static List<Path> FILE_SAFE_FORBIDDEN_PATHS = List.of();
     private static String DATA_HOME;//文件根目录
     private static String DEPLOY_HOME;//发布目录
     private static String GITLAB_PASSWORD;// gitlab private_token
@@ -92,6 +98,10 @@ public class Config {
         return WARN_PATTERN;
     }
 
+    public static List<Path> FILE_SAFE_FORBIDDEN_PATHS() {
+        return FILE_SAFE_FORBIDDEN_PATHS;
+    }
+
     public static String DATA_HOME() {
         return DATA_HOME;
     }
@@ -141,6 +151,7 @@ public class Config {
     }
 
 
+    /** 启动时加载 Runner 配置，禁访路径格式错误时终止初始化。 */
     public Config() {
         try {
             Properties prop = new Properties();
@@ -196,11 +207,29 @@ public class Config {
 
             INFORMANT_HEARTBEAT_INTERVAL = Integer.parseInt(prop.getProperty("informant.heartbeat.interval", "300"));
 
+            FILE_SAFE_FORBIDDEN_PATHS = parseForbiddenPaths(prop.getProperty("file.safe.forbidden.path", ""));
             properties = prop;
         } catch (IOException e) {
             logger.error(e.getMessage(), e);
         }
 
+    }
+
+    /** 解析以逗号分隔的绝对路径，允许管理员预先配置尚未创建的目录。 */
+    static List<Path> parseForbiddenPaths(String value) {
+        List<Path> paths = new ArrayList<>();
+        for (String item : value.split(",")) {
+            String entry = item.trim();
+            if (entry.isEmpty()) {
+                continue;
+            }
+            File path = new File(entry);
+            if (!path.isAbsolute()) {
+                throw new BeanInitializationException("file.safe.forbidden.path 必须配置绝对路径，当前条目：" + entry);
+            }
+            paths.add(path.toPath().normalize());
+        }
+        return List.copyOf(paths);
     }
 
     public static String getConfigProperty(String key, String defaultValue) {

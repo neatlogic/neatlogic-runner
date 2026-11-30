@@ -13,14 +13,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.HashSet;
-import java.util.List;
 import java.util.Set;
 
 public final class FileSafeUtil {
-    private static final String FORBIDDEN_PATH_CONFIG_KEY = "file.safe.forbidden.path";
-
     private FileSafeUtil() {
     }
 
@@ -170,23 +166,9 @@ public final class FileSafeUtil {
         if (!realFile.startsWith(realRoot)) {
             throw new UserMessageException("文件真实路径不允许访问", RunnerMessages.t("runnerframework.error.path.resolvedoutside"), null);
         }
-        validateForbiddenPaths(normalizedRoot, normalizedFile, realFile);
-    }
-
-    /** 文件已按节点根校验后，沿用其他业务根下的相对禁访配置。 */
-    public static void validateForbiddenPaths(File file, File... configurationRoots) throws IOException {
-        File normalizedFile = getNormalizedAbsoluteFile(file.getPath());
-        Path realFile = resolveRealPath(normalizedFile.toPath());
-        for (File root : configurationRoots) {
-            validateForbiddenPaths(root, normalizedFile, realFile);
-        }
-    }
-
-    /** 同时检查禁访目录的业务路径及其真实目标。 */
-    private static void validateForbiddenPaths(File root, File normalizedFile, Path realFile) throws IOException {
-        for (File forbiddenPath : getForbiddenPathList(root)) {
-            if (isSubPath(forbiddenPath, normalizedFile)
-                    || realFile.startsWith(resolveRealPath(forbiddenPath.toPath()))) {
+        // 禁访项使用启动时校验过的绝对路径，同时匹配业务路径和软链接真实目标。
+        for (Path forbidden : Config.FILE_SAFE_FORBIDDEN_PATHS()) {
+            if (normalizedFile.toPath().startsWith(forbidden) || realFile.startsWith(resolveRealPath(forbidden))) {
                 throw new UserMessageException("文件路径不允许访问", RunnerMessages.t("runnerframework.error.path.forbidden"), null);
             }
         }
@@ -205,34 +187,6 @@ public final class FileSafeUtil {
             }
         }
         return existing.toRealPath().resolve(existing.relativize(absolute)).normalize();
-    }
-
-    /**
-     * 从runner配置读取禁止访问的本地路径，支持相对业务根目录或绝对路径，默认空列表保持兼容。
-     */
-    private static List<File> getForbiddenPathList(File root) throws IOException {
-        String pathConfig = Config.getConfigProperty(FORBIDDEN_PATH_CONFIG_KEY, StringUtils.EMPTY);
-        List<File> pathList = new ArrayList<>();
-        addConfiguredPathList(pathList, root, pathConfig);
-        return pathList;
-    }
-
-    private static void addConfiguredPathList(List<File> pathList, File root, String pathConfig) throws IOException {
-        if (StringUtils.isBlank(pathConfig)) {
-            return;
-        }
-        String[] pathArray = pathConfig.split(",");
-        for (String path : pathArray) {
-            String normalizedPath = StringUtils.trimToEmpty(path);
-            if (StringUtils.isBlank(normalizedPath)) {
-                continue;
-            }
-            File configuredPath = new File(normalizedPath);
-            if (!configuredPath.isAbsolute()) {
-                configuredPath = new File(root, normalizedPath);
-            }
-            pathList.add(getNormalizedAbsoluteFile(configuredPath.getPath()));
-        }
     }
 
     /**

@@ -72,7 +72,7 @@ public class JobPhaseNodeSubmitWaitInputApi extends PrivateApiComponentBase {
         return null;
     }
 
-    /** 以当前 SQL 节点校验发布管道，缺少节点上下文的旧请求沿用工作根和作业根。 */
+    /** 管道路径按工作根定位，以当前作业目录校验；指定 SQL 时使用节点根，缺少作业 ID 时使用工作根。 */
     private static File getPipeFile(JSONObject request, Long jobId) throws IOException {
         Path workRoot = Path.of(Config.AUTOEXEC_HOME()).toAbsolutePath().normalize();
         Path reported = Path.of(request.getString("pipeFile")).normalize();
@@ -93,14 +93,9 @@ public class JobPhaseNodeSubmitWaitInputApi extends PrivateApiComponentBase {
                 request.getString("sqlName"), phase, request.getString("ip"), request.getString("resourceId"))) {
             File phaseDirectory = new File(new File(jobDirectory, "log"), FileSafeUtil.requirePathSegment(phase, "phase"));
             String nodeRoot = JobPhaseNodeFile.nodeDirectory(phaseDirectory.getPath(), JobPhaseNodeFile.nodeName(request));
-            File file = FileSafeUtil.getChildPath(nodeRoot, pipePath);
-            // 发布节点可以指向作业外，原工作根和作业根的禁访配置仍适用于该管道。
-            FileSafeUtil.validateForbiddenPaths(file, workRoot.toFile(), jobDirectory);
-            return file;
+            return FileSafeUtil.getChildPath(nodeRoot, pipePath);
         }
-        File file = FileSafeUtil.getChildPath(workRoot.toString(), pipePath);
-        FileSafeUtil.validateFilePathAllowed(jobDirectory, file);
-        return file;
+        return FileSafeUtil.getChildPath(jobDirectory.getPath(), pipePath);
     }
 
     @Override

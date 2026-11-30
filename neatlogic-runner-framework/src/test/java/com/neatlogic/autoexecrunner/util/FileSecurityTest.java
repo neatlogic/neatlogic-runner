@@ -3,6 +3,7 @@ package com.neatlogic.autoexecrunner.util;
 import com.alibaba.fastjson.JSONObject;
 import com.neatlogic.autoexecrunner.api.file.FileUploadApi;
 import com.neatlogic.autoexecrunner.common.config.Config;
+import com.neatlogic.autoexecrunner.common.config.ForbiddenPathTestConfig;
 import com.neatlogic.autoexecrunner.exception.core.ApiRuntimeException;
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
@@ -43,7 +44,6 @@ class FileSecurityTest {
     Path temp;
     private Path root;
     private String originalHome;
-    private String originalForbidden;
 
     /**
      * 将文件操作根目录隔离到测试临时目录。
@@ -55,8 +55,6 @@ class FileSecurityTest {
         field.setAccessible(true);
         originalHome = (String) field.get(null);
         field.set(null, root.toString());
-        originalForbidden = Config.properties.getProperty("file.safe.forbidden.path");
-        Config.properties.remove("file.safe.forbidden.path");
     }
 
     /**
@@ -67,11 +65,6 @@ class FileSecurityTest {
         Field field = Config.class.getDeclaredField("DATA_HOME");
         field.setAccessible(true);
         field.set(null, originalHome);
-        if (originalForbidden == null) {
-            Config.properties.remove("file.safe.forbidden.path");
-        } else {
-            Config.properties.setProperty("file.safe.forbidden.path", originalForbidden);
-        }
     }
 
     /**
@@ -106,10 +99,12 @@ class FileSecurityTest {
         Path secret = Files.createDirectory(root.resolve("secret"));
         Path secretFile = Files.writeString(secret.resolve("s.txt"), "secret");
         Files.createSymbolicLink(root.resolve("alias"), secret);
-        Config.properties.setProperty("file.safe.forbidden.path", "secret");
-        assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getDownloadFile("alias/s.txt", root.toString()));
-        Config.properties.setProperty("file.safe.forbidden.path", "alias");
-        assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getDownloadFile(secretFile.toString(), root.toString()));
+        try (var ignored = new ForbiddenPathTestConfig(secret)) {
+            assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getDownloadFile("alias/s.txt", root.toString()));
+        }
+        try (var ignored = new ForbiddenPathTestConfig(root.resolve("alias"))) {
+            assertThrows(ApiRuntimeException.class, () -> FileSafeUtil.getDownloadFile(secretFile.toString(), root.toString()));
+        }
     }
 
     /**
@@ -200,9 +195,10 @@ class FileSecurityTest {
         Files.createSymbolicLink(destination.resolve("nested"), real);
         SafeArchiveUtil.unpack(archive.toFile(), destination.toFile(), "GBK");
         assertEquals("content", Files.readString(real.resolve("file")));
-        Config.properties.setProperty("file.safe.forbidden.path", "dest/real");
         Files.writeString(destination.resolve("first.txt"), "original");
-        assertThrows(ApiRuntimeException.class, () -> SafeArchiveUtil.unpack(archive.toFile(), destination.toFile(), "GBK"));
+        try (var ignored = new ForbiddenPathTestConfig(real)) {
+            assertThrows(ApiRuntimeException.class, () -> SafeArchiveUtil.unpack(archive.toFile(), destination.toFile(), "GBK"));
+        }
         assertEquals("original", Files.readString(destination.resolve("first.txt")));
     }
 

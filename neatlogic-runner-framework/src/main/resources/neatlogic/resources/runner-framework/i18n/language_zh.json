@@ -40,6 +40,7 @@
       "batchlimit": "每次最多清理 200 个目标审计日志。",
       "denied": "当前身份无权访问本租户直接执行日志。",
       "direction": "读取方向",
+      "download": "下载直接执行日志",
       "invalididentity": "直接执行日志的租户或目标审计 ID 无效。",
       "logpos": "日志游标",
       "purge": "清理直接执行日志",

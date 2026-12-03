@@ -40,6 +40,7 @@
       "batchlimit": "A request can purge logs for up to 200 target audits.",
       "denied": "The current identity cannot access direct execution logs for this tenant.",
       "direction": "Read Direction",
+      "download": "Download Direct Execution Log",
       "invalididentity": "The tenant or target audit ID for the direct execution log is invalid.",
       "logpos": "Log Cursor",
       "purge": "Purge Direct Execution Logs",

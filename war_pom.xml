@@ -25,6 +25,10 @@
          -->
         <!--<spring.version>5.3.8.RELEASE</spring.version>-->
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+        <jackson-bom.version>2.21.8</jackson-bom.version>
+        <netty.version>4.1.140.Final</netty.version>
+        <tomcat.version>9.0.124</tomcat.version>
+        <commons-lang3.version>3.18.0</commons-lang3.version>
     </properties>
     <build>
         <!-- 修改打包后war包的名称 -->
@@ -153,12 +157,11 @@
         <dependency>
             <groupId>com.alibaba</groupId>
             <artifactId>fastjson</artifactId>
-            <version>1.2.83</version>
+            <version>1.2.84</version>
         </dependency>
         <dependency>
             <groupId>org.apache.commons</groupId>
             <artifactId>commons-lang3</artifactId>
-            <version>3.11</version>
         </dependency>
         <dependency>
             <groupId>org.apache.commons</groupId>
@@ -173,7 +176,7 @@
         <dependency>
             <groupId>commons-fileupload</groupId>
             <artifactId>commons-fileupload</artifactId>
-            <version>1.5</version>
+            <version>1.6.0</version>
         </dependency>
         <dependency>
             <groupId>ch.qos.logback</groupId>
@@ -241,7 +244,6 @@
         <dependency>
             <groupId>io.netty</groupId>
             <artifactId>netty-all</artifactId>
-            <version>4.1.44.Final</version>
         </dependency>
         <dependency>
             <groupId>com.kohlschutter.junixsocket</groupId>
@@ -313,6 +315,10 @@
                     <groupId>net.java.dev.jna</groupId>
                 </exclusion>
             </exclusions>
+        </dependency>
+        <dependency>
+            <groupId>org.apache.httpcomponents</groupId>
+            <artifactId>httpclient</artifactId>
         </dependency>
     </dependencies>
 </project>
